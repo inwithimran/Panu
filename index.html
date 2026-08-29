@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Reelix — Reels & Live Streaming</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink: '#07070b',
+          violet: { DEFAULT:'#8B5CF6', 400:'#a78bfa',500:'#8b5cf6',600:'#7c3aed' },
+          cyan: { DEFAULT:'#22D3EE' },
+          rose: { DEFAULT:'#FB3A5D' },
+        },
+        fontFamily: {
+          display: ['"Space Grotesk"','sans-serif'],
+          sans: ['Inter','sans-serif'],
+        },
+        boxShadow: { glow: '0 0 0 1px rgba(255,255,255,0.06), 0 8px 30px rgba(0,0,0,0.5)' }
+      }
+    }
+  }
+</script>
+<style>
+  html,body{ background:#07070b; overscroll-behavior:none; height:100%; }
+  .scrollbar-hide::-webkit-scrollbar{ display:none; }
+  .scrollbar-hide{ -ms-overflow-style:none; scrollbar-width:none; }
+  .h-dvh{ height:100vh; height:100dvh; }
+
+  @keyframes heartPop{
+    0%{ transform:scale(0) rotate(-10deg); opacity:0; }
+    35%{ transform:scale(1.25) rotate(4deg); opacity:1; }
+    60%{ transform:scale(0.95) rotate(-2deg); }
+    100%{ transform:scale(1.05) rotate(0deg); opacity:0; }
+  }
+  .heart-burst{ animation:heartPop 900ms cubic-bezier(.2,.9,.3,1.2) forwards; }
+
+  @keyframes sheetUp{ from{ transform:translateY(100%);} to{ transform:translateY(0);} }
+  .sheet-up{ animation:sheetUp 320ms cubic-bezier(.16,1,.3,1) forwards; }
+
+  @keyframes fadeIn{ from{opacity:0} to{opacity:1} }
+  .fade-in{ animation:fadeIn 200ms ease forwards; }
+
+  @keyframes popCenter{
+    0%{ opacity:0; transform:scale(.6); }
+    30%{ opacity:1; transform:scale(1.15); }
+    100%{ opacity:0; transform:scale(1); }
+  }
+  .pop-center{ animation:popCenter 650ms ease forwards; }
+
+  .caption-clamp{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .caption-clamp.expanded{ -webkit-line-clamp:unset; display:block; }
+
+  .safe-top{ padding-top:env(safe-area-inset-top); }
+  .safe-bottom{ padding-bottom:env(safe-area-inset-bottom); }
+
+  .action-btn{ -webkit-tap-highlight-color:transparent; transition:transform 120ms cubic-bezier(.4,0,.2,1); }
+  .action-btn:active{ transform:scale(0.86); }
+  .bar-bg{ background:linear-gradient(to bottom, rgba(0,0,0,.55), rgba(0,0,0,0)); }
+  .bar-bg-bottom{ background:linear-gradient(to top, rgba(0,0,0,.75) 10%, rgba(0,0,0,.35) 55%, rgba(0,0,0,0)); }
+
+  /* subtle legibility boost for text/icons sitting on bright video frames */
+  .side-actions-col svg, .video-meta{ filter:drop-shadow(0 1px 3px rgba(0,0,0,.55)); }
+  .username-row, .caption-clamp{ text-shadow:0 1px 3px rgba(0,0,0,.55); }
+
+  /* ---- pager ---- */
+  #pagerViewport{ position:absolute; inset:0; overflow:hidden; touch-action:none; }
+  #pagerTrack{ position:relative; width:100%; will-change:transform; }
+  .reel{ width:100%; position:relative; overflow:hidden; }
+
+  /* ---- video controls bar ---- */
+  /* ---- video controls: center group (tap to show/hide) ---- */
+  .controls-group{ position:absolute; inset:0; z-index:40; pointer-events:none; transition:opacity 220ms ease; opacity:1; }
+  .controls-group button{ pointer-events:auto; }
+  .controls-group.controls-hidden{ opacity:0; }
+  .controls-group.controls-hidden button{ pointer-events:none; }
+  .ctrl-icon-btn{ -webkit-tap-highlight-color:transparent; transition:transform 120ms cubic-bezier(.4,0,.2,1), background-color 160ms ease; }
+  .ctrl-icon-btn:active{ transform:scale(0.85); }
+  .big-play-btn{ width:64px; height:64px; border-radius:9999px; background:rgba(0,0,0,.35); backdrop-filter:blur(2px); display:flex; align-items:center; justify-content:center; }
+  .big-play-btn:active{ transform:scale(0.88); }
+  .skip-btn{ width:46px; height:46px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; color:rgba(255,255,255,.92); }
+
+  .fs-exit-btn{ position:absolute; top:calc(12px + env(safe-area-inset-top)); left:12px; z-index:42; }
+  .side-controls-col{ position:absolute; top:calc(76px + env(safe-area-inset-top)); right:12px; z-index:42; display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .fullscreen-btn-pos{ position:absolute; left:12px; bottom:180px; z-index:42; }
+
+  /* speed button — glows accent color once sped up/down from 1x */
+  .speed-btn.is-active{ background:rgba(139,92,246,.85); color:#fff; }
+
+  /* seek-time tooltip shown above the thumb while dragging */
+  .seek-time{ position:absolute; bottom:20px; transform:translateX(-50%); background:rgba(0,0,0,.8); color:#fff; font-size:11px; font-weight:600; padding:3px 7px; border-radius:6px; white-space:nowrap; opacity:0; transition:opacity 140ms ease; pointer-events:none; }
+  .seek-bar.seeking .seek-time{ opacity:1; }
+
+  /* ---- bottom seek bar: edge-to-edge, Facebook-style ---- */
+  /* wrap is a generous 40px tall tap target so the bar is easy to hit accurately,
+     even though the visible line inside it stays a thin 2.5px */
+  .seekbar-wrap{ position:absolute; left:0; right:0; bottom:55px; z-index:41; height:40px; display:flex; align-items:center; transition:opacity 220ms ease; opacity:1; }
+  .seek-bar{ position:relative; width:100%; height:100%; display:flex; align-items:center; touch-action:none; -webkit-tap-highlight-color:transparent; cursor:pointer; }
+  .seek-track{ position:absolute; inset-inline:0; height:2.5px; background:rgba(255,255,255,.3); }
+  .seek-buffered{ position:absolute; left:0; height:2.5px; background:rgba(255,255,255,.5); transition:width 200ms ease; }
+  .seek-fill-2{ position:absolute; left:0; height:2.5px; background:#fff; transition:width 60ms linear; }
+  .seek-thumb{ position:absolute; top:50%; width:11px; height:11px; border-radius:9999px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.6); transform:translate(-50%,-50%) scale(1); transition:transform 120ms ease; }
+  .seek-bar.seeking .seek-thumb{ transform:translate(-50%,-50%) scale(1.35); }
+  /* in fullscreen, the seek bar hides/shows together with the other controls */
+  .is-fullscreen .seekbar-wrap.controls-hidden{ opacity:0; pointer-events:none; }
+
+  /* ---- top mini icons ---- */
+  .mini-icon-btn{ width:34px; height:34px; border-radius:9999px; background:rgba(0,0,0,.4); display:flex; align-items:center; justify-content:center; }
+  .speed-btn{ min-width:36px; height:34px; border-radius:9999px; background:rgba(0,0,0,.4); font-size:11px; font-weight:600; display:flex; align-items:center; justify-content:center; }
+
+  /* ---- follow badge under avatar ---- */
+  .avatar-wrap{ position:relative; }
+  .follow-badge{ position:absolute; left:50%; bottom:-7px; transform:translateX(-50%); width:19px; height:19px; border-radius:9999px; background:#FB3A5D; border:2px solid #07070b; display:flex; align-items:center; justify-content:center; transition:transform 160ms cubic-bezier(.34,1.56,.64,1), opacity 160ms ease, background-color 160ms ease; }
+  .follow-badge.following{ background:#22c55e; transform:translateX(-50%) scale(0); opacity:0; }
+  .follow-badge:active{ transform:translateX(-50%) scale(0.8); }
+
+  /* ---- comment like toggle ---- */
+  .cmt-like.liked{ color:#FB3A5D; }
+  .cmt-like svg{ transition:transform 160ms cubic-bezier(.34,1.56,.64,1); }
+  .cmt-like.liked svg{ transform:scale(1.15); }
+
+  /* ---- fullscreen: strip everything except video + controls ---- */
+  .is-fullscreen .hide-in-fs{ display:none !important; }
+
+  .fs-toast.hidden{ display:none; }
+</style>
+</head>
+<body class="font-sans text-white">
+
+<div id="app" class="relative h-dvh w-full max-w-[560px] mx-auto bg-black overflow-hidden select-none">
+
+  <!-- ===================== TOP HEADER ===================== -->
+  <header class="absolute top-0 inset-x-0 z-40 safe-top bar-bg pointer-events-none">
+    <div class="flex items-center justify-between px-4 pt-3 pb-6 pointer-events-auto">
+      <div class="flex items-center gap-1">
+        <span class="font-display tracking-tight bg-gradient-to-r from-violet-400 to-cyan-300 bg-clip-text text-transparent" style="font-weight:700; font-size:1.25rem;">Reelix</span>
+      </div>
+      <div class="flex items-center gap-6 text-sm font-semibold">
+        <button class="text-white/50" onclick="toast('ফলো করা ভিডিও')">Following</button>
+        <button class="relative text-white pb-1">For You
+          <span class="absolute left-1/2 -translate-x-1/2 -bottom-0.5 w-6 h-[3px] rounded-full bg-white"></span>
+        </button>
+      </div>
+      <button id="muteBtn" class="action-btn" onclick="toggleMute()">
+        <svg id="muteIcon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================== PAGER (custom, one-slide-per-swipe) ===================== -->
+  <div id="pagerViewport">
+    <div id="pagerTrack"></div>
+  </div>
+
+  <!-- ===================== BOTTOM NAV ===================== -->
+  <nav class="absolute bottom-0 inset-x-0 z-40 safe-bottom bar-bg-bottom pointer-events-none">
+    <div class="flex items-center justify-around px-10 pb-2 pt-6">
+      <button class="pointer-events-auto flex flex-col items-center gap-1 w-14" onclick="toast('হোমে আছো তুমি')">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="white"><path d="M12 2.6 2 10.4V21a1 1 0 0 0 1 1h6v-7h6v7h6a1 1 0 0 0 1-1V10.4L12 2.6Z"/></svg>
+        <span class="text-[10px] font-semibold">Home</span>
+      </button>
+      <button class="pointer-events-auto flex flex-col items-center -mt-3" onclick="toast('নতুন রিলস তৈরি করো')">
+        <span class="w-14 h-10 rounded-xl bg-gradient-to-r from-violet-500 to-cyan-400 flex items-center justify-center shadow-glow">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </span>
+      </button>
+      <button class="pointer-events-auto flex flex-col items-center gap-1 w-14" onclick="toast('তোমার প্রোফাইল')">
+        <img src="https://i.pravatar.cc/80?img=13" class="w-6 h-6 rounded-full ring-1 ring-white/50" alt="">
+        <span class="text-[10px] font-medium">Profile</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ===================== COMMENTS SHEET ===================== -->
+  <div id="commentsOverlay" class="hidden absolute inset-0 z-50">
+    <div class="absolute inset-0 bg-black/60 fade-in" onclick="closeComments()"></div>
+    <div id="commentsSheet" class="sheet-up absolute bottom-0 inset-x-0 h-[72%] bg-[#111114] rounded-t-2xl flex flex-col">
+      <div class="flex items-center justify-center pt-2.5 pb-1">
+        <div class="w-10 h-1 rounded-full bg-white/20"></div>
+      </div>
+      <div class="flex items-center justify-between px-4 py-2 border-b border-white/10">
+        <span class="font-semibold" id="commentsCount">0 Comments</span>
+        <button onclick="closeComments()" class="text-white/60">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="commentsList" class="flex-1 overflow-y-auto px-4 py-3 space-y-4 scrollbar-hide"></div>
+      <div class="flex items-center gap-2 px-3 py-2.5 border-t border-white/10 safe-bottom">
+        <img src="https://i.pravatar.cc/60?img=13" class="w-8 h-8 rounded-full">
+        <input id="commentInput" type="text" placeholder="একটা কমেন্ট লিখো..." class="flex-1 bg-white/10 rounded-full px-4 py-2 text-sm outline-none placeholder:text-white/40" onkeydown="if(event.key==='Enter') submitComment()">
+        <button onclick="submitComment()" class="text-violet-400 font-semibold text-sm px-2">Post</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- toast -->
+  <div id="toast" class="hidden absolute left-1/2 -translate-x-1/2 bottom-24 z-[60] bg-black/85 text-sm px-4 py-2 rounded-full fade-in"></div>
+
+</div>
+
+<script>
+/* ============== DATA ============== */
+const VIDEOS = [
+  {
+    id:1,
+    src:'https://c2.cdnwe.com/uploads_4fe2146b8eef983a9067b8fc0598b56b/46860/BySex_Net_46860_720p.mp4',
+    user:'nafisa.wanders', verified:true, avatar:'https://i.pravatar.cc/120?img=32',
+    caption:'সূর্যাস্ত দেখতে ছাদে গিয়েছিলাম 🌇 এই ভিউ কখনো পুরনো হয় না। কে কে যাবে পরের বার আমার সাথে?',
+    likes:128400, comments:2143, liked:false,
+  },
+  {
+    id:2,
+    src:'https://c3.cdnwe.com/uploads_f40eea42553c84237f9e5be78391129b/45408/BySex_Net_45408_720p.mp4',
+    user:'foodie_rupa', verified:false, avatar:'https://i.pravatar.cc/120?img=47',
+    caption:'আজকের স্পেশাল রেসিপি 🍜 মাত্র ১৫ মিনিটে বানিয়ে ফেলো! রেসিপি কমেন্টে চাইলে বলো।',
+    likes:54210, comments:987, liked:false,
+  },
+  {
+    id:3,
+    src:'https://c3.cdnwe.com/uploads_f40eea42553c84237f9e5be78391129b/46195/BySex_Net_46195_720p.mp4',
+    user:'arif.codes', verified:true, avatar:'https://i.pravatar.cc/120?img=15',
+    caption:'যখন প্রোডাকশনে bug fix করে দেখো আরেকটা নতুন bug 😅 প্রোগ্রামারদের লাইফ এরকমই।',
+    likes:892100, comments:15200, liked:false,
+  },
+  {
+    id:4,
+    src:'https://c1.cdnwe.com/uploads_c564db0d0a6e5773f25ad87d4fdeb8dd/14030/BySex_Net_14030_720p.mp4',
+    user:'fit.with.mim', verified:false, avatar:'https://i.pravatar.cc/120?img=25',
+    caption:'৩০ দিনের চ্যালেঞ্জ — Day 12! সাথে থাকো, একসাথে ফিট হবো 💪',
+    likes:34700, comments:512, liked:false,
+  },
+  {
+    id:5,
+    src:'https://c2.cdnwe.com/uploads_4fe2146b8eef983a9067b8fc0598b56b/3806/BySex_Net_3806_720p.mp4',
+    user:'studio.beats', verified:true, avatar:'https://i.pravatar.cc/120?img=60',
+    caption:'নতুন কভার আপলোড করলাম 🎶 হেডফোন লাগিয়ে শোনো, ফিলটাই আলাদা।',
+    likes:210500, comments:4021, liked:false,
+  },
+  {
+    id:6,
+    src:'https://c1.cdnwe.com/uploads_c564db0d0a6e5773f25ad87d4fdeb8dd/34782/BySex_Net_34782_720p.mp4',
+    user:'travel.tanvir', verified:false, avatar:'https://i.pravatar.cc/120?img=8',
+    caption:'পাহাড়ের কোলে এক রাত ⛺ নেটওয়ার্ক ছিল না, শান্তি ছিল অনেক।',
+    likes:76300, comments:1330, liked:false,
+  },
+];
+
+const SAMPLE_COMMENTS = [
+  ['nusrat_j','এটা অসাধারণ! 😍','2h',214],
+  ['rakib.h','ভাই এইটা কই থেকে করলা?','1h',54],
+  ['proma_akter','প্রথম থেকেই ফলো করছি, কোয়ালিটি বাড়তেছে দিন দিন 🔥','45m',132],
+  ['shahed99','next part kobe asbe?','30m',12],
+  ['lubna.k','😂😂😂 pura mood off amar','12m',7],
+];
+
+let isMuted = true;
+let saved = new Set();
+
+/* ============== ICONS ============== */
+const ICONS = {
+  heartOutline:`<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>`,
+  heartFilled:`<svg width="30" height="30" viewBox="0 0 24 24" fill="#FB3A5D" stroke="#FB3A5D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>`,
+  comment:`<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>`,
+  download:`<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>`,
+  bookmarkOutline:`<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21 12 16 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16Z"/></svg>`,
+  bookmarkFilled:`<svg width="27" height="27" viewBox="0 0 24 24" fill="white" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21 12 16 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16Z"/></svg>`,
+  play:`<svg width="34" height="34" viewBox="0 0 24 24" fill="white"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
+  pause:`<svg width="30" height="30" viewBox="0 0 24 24" fill="white"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
+  muteOn:`<line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/><path d="M11 5 6 9H2v6h4l5 4V5Z"/>`,
+  muteOff:`<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a9 9 0 0 1 0 12"/>`,
+  miniMute:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/><path d="M11 5 6 9H2v6h4l5 4V5Z"/></svg>`,
+  miniUnmute:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a9 9 0 0 1 0 12"/></svg>`,
+  playMini:`<svg width="24" height="24" viewBox="0 0 24 24" fill="white"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
+  pauseMini:`<svg width="22" height="22" viewBox="0 0 24 24" fill="white"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
+  replay10:`<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3 4 3 9 8 9"/></svg>`,
+  forward10:`<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.8-6.3"/><polyline points="21 4 21 9 16 9"/></svg>`,
+  fullscreenEnter:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`,
+  fullscreenExit:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg>`,
+  rotate:`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12a9.5 9.5 0 0 1 16.4-6.6"/><polyline points="19 2 19 6 15 6"/><path d="M21.5 12a9.5 9.5 0 0 1-16.4 6.6"/><polyline points="5 22 5 18 9 18"/></svg>`,
+  closeX:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+};
+
+/* ============== RENDER ============== */
+const track = document.getElementById('pagerTrack');
+const viewport = document.getElementById('pagerViewport');
+
+function fmt(n){
+  if(n>=1000000) return (n/1000000).toFixed(1).replace(/\.0$/,'')+'M';
+  if(n>=1000) return (n/1000).toFixed(1).replace(/\.0$/,'')+'K';
+  return String(n);
+}
+
+function slideTemplate(v){
+  const div = document.createElement('div');
+  div.className = 'reel h-dvh';
+  div.dataset.id = v.id;
+  div.innerHTML = `
+    <div class="absolute inset-0 flex items-center justify-center bg-black overflow-hidden">
+      <video class="bg-video absolute inset-0 w-full h-full object-cover blur-3xl scale-125 opacity-40" src="${v.src}" muted loop playsinline preload="metadata"></video>
+      <div class="absolute inset-0 bg-black/25"></div>
+
+      <div class="loader absolute z-20 flex flex-col items-center gap-2 text-white/70">
+        <svg class="animate-spin" width="30" height="30" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="white" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>
+      </div>
+
+      <video class="main-video relative z-10 max-h-full max-w-full w-auto h-auto object-contain" src="${v.src}" loop playsinline preload="metadata"></video>
+
+      <div class="tap-layer absolute inset-0 z-20"></div>
+
+      <div class="center-flash absolute inset-0 z-30 flex items-center justify-center pointer-events-none"></div>
+      <div class="heart-layer absolute inset-0 z-30 flex items-center justify-center pointer-events-none"></div>
+
+      <!-- ===== bottom seek bar: always visible, Facebook-style ===== -->
+      <div class="seekbar-wrap">
+        <div class="seek-bar">
+          <div class="seek-track"></div>
+          <div class="seek-buffered" style="width:0%"></div>
+          <div class="seek-fill-2" style="width:0%"></div>
+          <div class="seek-time" style="left:0%">0:00</div>
+          <div class="seek-thumb" style="left:0%"></div>
+        </div>
+      </div>
+
+      <div class="fs-toast hidden absolute left-1/2 -translate-x-1/2 top-16 z-50 bg-black/80 text-xs px-3 py-1.5 rounded-full whitespace-nowrap"></div>
+
+      <!-- ===== controls group: tap video to show/hide ===== -->
+      <div class="controls-group controls-hidden">
+        <button class="fs-exit-btn mini-icon-btn ctrl-icon-btn" style="display:none;">${ICONS.closeX}</button>
+
+        <!-- mute + speed + rotate: stacked top-right, clear of the app header -->
+        <div class="side-controls-col">
+          <button class="mute-btn-2 mini-icon-btn ctrl-icon-btn" style="display:none;"></button>
+          <button class="speed-btn ctrl-icon-btn">1x</button>
+          <button class="rotate-btn mini-icon-btn ctrl-icon-btn" style="display:none;">${ICONS.rotate}</button>
+        </div>
+
+        <!-- fullscreen toggle: bottom-right, right above the seek bar -->
+        <button class="fullscreen-btn mini-icon-btn ctrl-icon-btn fullscreen-btn-pos"><span class="fullscreen-icon">${ICONS.fullscreenEnter}</span></button>
+
+        <div class="absolute inset-0 flex items-center justify-center gap-10">
+          <button class="rewind-btn skip-btn ctrl-icon-btn">
+            ${ICONS.replay10}
+            <span class="text-[9px] font-semibold leading-none">10s</span>
+          </button>
+          <button class="playpause-btn big-play-btn ctrl-icon-btn"></button>
+          <button class="forward-btn skip-btn ctrl-icon-btn">
+            ${ICONS.forward10}
+            <span class="text-[9px] font-semibold leading-none">10s</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="hide-in-fs side-actions-col absolute right-3 bottom-28 z-30 flex flex-col items-center gap-5">
+        <div class="avatar-wrap">
+          <img src="${v.avatar}" class="w-11 h-11 rounded-full ring-2 ring-white/70 object-cover profile-btn action-btn">
+          <button class="follow-badge action-btn" aria-label="Follow">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+        </div>
+
+        <button class="like-btn action-btn flex flex-col items-center gap-1">
+          <span class="heart-icon">${v.liked? ICONS.heartFilled : ICONS.heartOutline}</span>
+          <span class="like-count text-xs font-semibold">${fmt(v.likes)}</span>
+        </button>
+
+        <button class="comment-btn action-btn flex flex-col items-center gap-1">
+          ${ICONS.comment}
+          <span class="comment-count text-xs font-semibold">${fmt(v.comments)}</span>
+        </button>
+
+        <button class="download-btn action-btn flex flex-col items-center gap-1">
+          ${ICONS.download}
+          <span class="text-xs font-semibold">Download</span>
+        </button>
+
+        <button class="bookmark-btn action-btn flex flex-col items-center gap-1">
+          <span class="bookmark-icon">${ICONS.bookmarkOutline}</span>
+          <span class="text-xs font-semibold">Save</span>
+        </button>
+      </div>
+
+      <div class="hide-in-fs absolute left-3 right-16 bottom-24 z-30">
+        <div class="username-row flex items-center gap-2 mb-2">
+          <span class="font-semibold text-[15px]">@${v.user}</span>
+          ${v.verified? '<svg width="15" height="15" viewBox="0 0 24 24" fill="#22D3EE"><path d="M12 2 14.6 4.1 18 3.5 18.9 6.9 22 8.5 20.5 12 22 15.5 18.9 17.1 18 20.5 14.6 19.9 12 22 9.4 19.9 6 20.5 5.1 17.1 2 15.5 3.5 12 2 8.5 5.1 6.9 6 3.5 9.4 4.1 12 2Z"/><path d="m9 12 2 2 4-4" stroke="black" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>':''}
+        </div>
+        <p class="caption-clamp text-[13.5px] leading-snug text-white/95">${v.caption}</p>
+        <button class="more-caption-btn text-xs text-white/60 mt-0.5 hidden">আরও দেখো</button>
+      </div>
+    </div>
+  `;
+  return div;
+}
+
+VIDEOS.forEach(v => track.appendChild(slideTemplate(v)));
+const slides = [...document.querySelectorAll('.reel')];
+const N = slides.length;
+
+/* ============== MUTE ICON ============== */
+function paintMuteIcon(){
+  document.getElementById('muteIcon').innerHTML = isMuted ? ICONS.muteOn : ICONS.muteOff;
+}
+paintMuteIcon();
+function toggleMute(){
+  isMuted = !isMuted;
+  paintMuteIcon();
+  const active = slides[currentIndex];
+  if(active){ active.querySelector('.main-video').muted = isMuted; }
+  slides.forEach(slide=>{
+    const btn = slide.querySelector('.mute-btn-2');
+    if(btn) btn.innerHTML = isMuted ? ICONS.miniMute : ICONS.miniUnmute;
+  });
+}
+
+/* ============== PAGER (custom — always moves exactly one slide) ============== */
+let currentIndex = 0;
+let dragging = false, lockedAxis = null, startX = 0, startY = 0, startTime = 0, dragDelta = 0;
+
+function vhPx(){ return document.getElementById('app').clientHeight; }
+
+function updateActive(){
+  managePreloadWindow();
+  slides.forEach((slide, i)=>{
+    const main = slide.querySelector('.main-video');
+    const bg = slide.querySelector('.bg-video');
+    if(i === currentIndex){
+      main.muted = isMuted;
+      main.play().catch(()=>{});
+      bg.play().catch(()=>{});
+    } else {
+      main.pause();
+      bg.pause();
+    }
+    hideControlsGroup(slide);
+    syncPlayIcon(slide);
+  });
+}
+
+/* ============== SMART PRELOAD WINDOW ==============
+   Buffers the next/previous reel ahead of time (like TikTok/Reels/Shorts)
+   so swiping feels instant instead of waiting on the network, while keeping
+   far-away reels unloaded to save bandwidth and memory. */
+function setPreload(video, level){
+  if(video.getAttribute('preload') === level) return;
+  video.setAttribute('preload', level);
+  // kick off the fetch immediately for videos that haven't started loading yet;
+  // skip this for anything already playing/loaded so we never interrupt playback
+  if(level === 'auto' && video.readyState === 0){
+    video.load();
+  }
+}
+
+function managePreloadWindow(){
+  slides.forEach((slide, i)=>{
+    const dist = Math.abs(i - currentIndex);
+    const main = slide.querySelector('.main-video');
+    const bg = slide.querySelector('.bg-video');
+    if(dist === 0){
+      setPreload(main, 'auto');
+      setPreload(bg, 'auto');
+    } else if(dist === 1){
+      // the very next/previous reel: fully buffer it so the swipe lands on something ready to play
+      setPreload(main, 'auto');
+      setPreload(bg, 'metadata');
+    } else if(dist === 2){
+      setPreload(main, 'metadata');
+      setPreload(bg, 'none');
+    } else {
+      setPreload(main, 'none');
+      setPreload(bg, 'none');
+    }
+  });
+}
+
+function goTo(index, animate = true){
+  index = Math.max(0, Math.min(N - 1, index));
+  currentIndex = index;
+  const y = -index * vhPx();
+  track.style.transition = animate ? 'transform 380ms cubic-bezier(.22,1,.36,1)' : 'none';
+  track.style.transform = `translateY(${y}px)`;
+  updateActive();
+}
+
+window.addEventListener('resize', ()=> goTo(currentIndex, false));
+
+/* touch: track finger, live-drag the page, release => move exactly one slide or snap back */
+viewport.addEventListener('touchstart', (e)=>{
+  dragging = true; lockedAxis = null; dragDelta = 0;
+  startX = e.touches[0].clientX; startY = e.touches[0].clientY; startTime = Date.now();
+  track.style.transition = 'none';
+}, { passive:true });
+
+viewport.addEventListener('touchmove', (e)=>{
+  if(!dragging) return;
+  const x = e.touches[0].clientX, y = e.touches[0].clientY;
+  const dx = x - startX, dy = y - startY;
+  if(lockedAxis === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)){
+    lockedAxis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+  }
+  if(lockedAxis === 'y'){
+    e.preventDefault();
+    dragDelta = dy;
+    const atTop = currentIndex === 0 && dy > 0;
+    const atBottom = currentIndex === N - 1 && dy < 0;
+    const applied = (atTop || atBottom) ? dy * 0.35 : dy;
+    track.style.transform = `translateY(${-currentIndex * vhPx() + applied}px)`;
+  }
+}, { passive:false });
+
+viewport.addEventListener('touchend', ()=>{
+  dragging = false;
+  if(lockedAxis !== 'y'){ lockedAxis = null; return; }
+  const elapsed = Math.max(Date.now() - startTime, 1);
+  const velocity = dragDelta / elapsed; // px/ms
+  const threshold = vhPx() * 0.16;
+  if(Math.abs(dragDelta) > threshold || Math.abs(velocity) > 0.45){
+    goTo(currentIndex + (dragDelta < 0 ? 1 : -1));
+  } else {
+    goTo(currentIndex);
+  }
+  lockedAxis = null;
+}, { passive:true });
+
+/* wheel: desktop trackpad/mouse — locked so one scroll gesture = one slide */
+let wheelLock = false;
+viewport.addEventListener('wheel', (e)=>{
+  e.preventDefault();
+  if(wheelLock) return;
+  wheelLock = true;
+  goTo(currentIndex + (e.deltaY > 0 ? 1 : -1));
+  setTimeout(()=> wheelLock = false, 480);
+}, { passive:false });
+
+/* keyboard */
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'ArrowDown') goTo(currentIndex + 1);
+  if(e.key === 'ArrowUp') goTo(currentIndex - 1);
+});
+
+/* ============== PER-SLIDE BEHAVIOUR ============== */
+slides.forEach(slide=>{
+  const main = slide.querySelector('.main-video');
+  const loader = slide.querySelector('.loader');
+  main.addEventListener('canplay', ()=> loader.classList.add('hidden'));
+  main.addEventListener('waiting', ()=> loader.classList.remove('hidden'));
+
+  setupControls(slide);
+
+  // tap layer: single tap = show/hide controls (never pauses), double tap = like
+  let tapTimer = null;
+  slide.querySelector('.tap-layer').addEventListener('click', (e)=>{
+    if(tapTimer){
+      clearTimeout(tapTimer); tapTimer = null;
+      likeReel(slide, true);
+      burstHeart(slide, e);
+    } else {
+      tapTimer = setTimeout(()=>{ toggleControlsGroup(slide); tapTimer = null; }, 240);
+    }
+  });
+
+  slide.querySelector('.like-btn').addEventListener('click', (e)=>{ e.stopPropagation(); likeReel(slide); });
+
+  slide.querySelector('.follow-badge').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    const btn = e.currentTarget;
+    const wasFollowing = btn.classList.contains('following');
+    btn.classList.toggle('following');
+    toast(wasFollowing ? 'আনফলো করা হলো' : 'ফলো করা হলো ✓');
+  });
+
+  slide.querySelector('.bookmark-btn').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    const id = slide.dataset.id;
+    const icon = slide.querySelector('.bookmark-icon');
+    if(saved.has(id)){ saved.delete(id); icon.innerHTML = ICONS.bookmarkOutline; toast('সেভ তালিকা থেকে সরানো হলো'); }
+    else { saved.add(id); icon.innerHTML = ICONS.bookmarkFilled; toast('ভিডিও সেভ হয়েছে'); }
+  });
+
+  slide.querySelector('.download-btn').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    const v = getData(slide.dataset.id);
+    const a = document.createElement('a');
+    a.href = v.src; a.download = `reelix-${v.user}.mp4`;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('ভিডিও ডাউনলোড হচ্ছে...');
+  });
+
+  slide.querySelector('.profile-btn').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    toast('@' + getData(slide.dataset.id).user + '-এর প্রোফাইল');
+  });
+
+  slide.querySelector('.more-caption-btn')?.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    const cap = slide.querySelector('.caption-clamp');
+    cap.classList.toggle('expanded');
+    e.target.textContent = cap.classList.contains('expanded') ? 'কম দেখো' : 'আরও দেখো';
+  });
+
+  requestAnimationFrame(()=>{
+    const cap = slide.querySelector('.caption-clamp');
+    const moreBtn = slide.querySelector('.more-caption-btn');
+    if(cap.scrollHeight > cap.clientHeight + 4) moreBtn.classList.remove('hidden');
+  });
+
+  slide.querySelector('.comment-btn').addEventListener('click', (e)=>{ e.stopPropagation(); openComments(slide.dataset.id); });
+});
+
+function togglePlay(slide){
+  const main = slide.querySelector('.main-video');
+  const bg = slide.querySelector('.bg-video');
+  const flash = slide.querySelector('.center-flash');
+  if(main.paused){
+    main.play().catch(()=>{}); bg.play().catch(()=>{});
+    flash.innerHTML = `<div class="pop-center bg-black/40 rounded-full p-5">${ICONS.play}</div>`;
+  } else {
+    main.pause(); bg.pause();
+    flash.innerHTML = `<div class="pop-center bg-black/40 rounded-full p-5">${ICONS.pause}</div>`;
+  }
+  setTimeout(()=> flash.innerHTML = '', 650);
+  syncPlayIcon(slide);
+  showControlsGroup(slide);
+}
+
+/* ============== VIDEO CONTROLS (seek bar, ±10s, play/pause, fullscreen, rotate, speed) ============== */
+const hideTimers = new Map();
+
+function syncPlayIcon(slide){
+  const main = slide.querySelector('.main-video');
+  const btn = slide.querySelector('.playpause-btn');
+  if(btn) btn.innerHTML = main.paused ? ICONS.playMini : ICONS.pauseMini;
+}
+
+function showControlsGroup(slide){
+  const grp = slide.querySelector('.controls-group');
+  const seekWrap = slide.querySelector('.seekbar-wrap');
+  if(!grp) return;
+  grp.classList.remove('controls-hidden');
+  if(seekWrap) seekWrap.classList.remove('controls-hidden');
+  clearTimeout(hideTimers.get(slide));
+  const main = slide.querySelector('.main-video');
+  if(!main.paused){
+    hideTimers.set(slide, setTimeout(()=> hideControlsGroup(slide), 3000));
+  }
+}
+function hideControlsGroup(slide){
+  const grp = slide.querySelector('.controls-group');
+  const seekWrap = slide.querySelector('.seekbar-wrap');
+  if(grp) grp.classList.add('controls-hidden');
+  if(seekWrap) seekWrap.classList.add('controls-hidden');
+}
+function toggleControlsGroup(slide){
+  const grp = slide.querySelector('.controls-group');
+  if(!grp) return;
+  if(grp.classList.contains('controls-hidden')) showControlsGroup(slide);
+  else hideControlsGroup(slide);
+}
+
+function showFsToast(slide, msg){
+  const el = slide.querySelector('.fs-toast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(el._t);
+  el._t = setTimeout(()=> el.classList.add('hidden'), 1800);
+}
+
+function seekBy(slide, delta){
+  const main = slide.querySelector('.main-video');
+  if(!isFinite(main.duration)) return;
+  main.currentTime = Math.min(Math.max(main.currentTime + delta, 0), main.duration);
+  showControlsGroup(slide);
+}
+
+function cycleSpeed(slide){
+  const main = slide.querySelector('.main-video');
+  const bg = slide.querySelector('.bg-video');
+  const speeds = [0.5, 1, 1.5, 2];
+  const cur = speeds.indexOf(main.playbackRate);
+  const next = speeds[(cur === -1 ? 1 : cur + 1) % speeds.length];
+  main.playbackRate = next; bg.playbackRate = next;
+  const speedBtn = slide.querySelector('.speed-btn');
+  speedBtn.textContent = next + 'x';
+  speedBtn.classList.toggle('is-active', next !== 1);
+  showControlsGroup(slide);
+}
+
+function toggleFullscreen(slide){
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if(!fsEl){
+    const req = slide.requestFullscreen || slide.webkitRequestFullscreen;
+    if(req){
+      req.call(slide).catch(()=> toast('এই ডিভাইসে ফুলস্ক্রিন সাপোর্ট নেই'));
+    } else {
+      toast('এই ডিভাইসে ফুলস্ক্রিন সাপোর্ট নেই');
+    }
+  } else if(fsEl === slide){
+    if(document.exitFullscreen) document.exitFullscreen();
+    else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+  }
+  showControlsGroup(slide);
+}
+
+function rotateScreen(slide){
+  const orientation = screen.orientation;
+  if(!orientation || !orientation.lock){
+    showFsToast(slide, 'এই ব্রাউজারে রোটেট সাপোর্ট নেই');
+    return;
+  }
+  const isLandscape = (orientation.type || '').startsWith('landscape');
+  const target = isLandscape ? 'portrait' : 'landscape';
+  orientation.lock(target).catch(()=> showFsToast(slide, 'রোটেট করা গেলো না'));
+}
+
+function onFullscreenChange(){
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  slides.forEach(slide=>{
+    const isFs = fsEl === slide;
+    slide.classList.toggle('is-fullscreen', isFs);
+    const exitBtn = slide.querySelector('.fs-exit-btn');
+    const rotateBtn = slide.querySelector('.rotate-btn');
+    const muteBtn2 = slide.querySelector('.mute-btn-2');
+    const fsIcon = slide.querySelector('.fullscreen-icon');
+    if(exitBtn) exitBtn.style.display = isFs ? 'flex' : 'none';
+    if(rotateBtn) rotateBtn.style.display = isFs ? 'flex' : 'none';
+    if(muteBtn2) muteBtn2.style.display = isFs ? 'flex' : 'none';
+    if(fsIcon) fsIcon.innerHTML = isFs ? ICONS.fullscreenExit : ICONS.fullscreenEnter;
+    if(isFs) showControlsGroup(slide);
+  });
+  if(!fsEl && screen.orientation && screen.orientation.unlock){
+    try{ screen.orientation.unlock(); }catch(e){}
+  }
+}
+document.addEventListener('fullscreenchange', onFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+function setupControls(slide){
+  const main = slide.querySelector('.main-video');
+  const grp = slide.querySelector('.controls-group');
+  const seekWrap = slide.querySelector('.seek-bar');
+  const seekFill = slide.querySelector('.seek-fill-2');
+  const seekBuffered = slide.querySelector('.seek-buffered');
+  const seekThumb = slide.querySelector('.seek-thumb');
+  const seekTimeEl = slide.querySelector('.seek-time');
+  const playBtn = slide.querySelector('.playpause-btn');
+  const rewindBtn = slide.querySelector('.rewind-btn');
+  const forwardBtn = slide.querySelector('.forward-btn');
+  const fsBtn = slide.querySelector('.fullscreen-btn');
+  const rotateBtn = slide.querySelector('.rotate-btn');
+  const exitBtn = slide.querySelector('.fs-exit-btn');
+  const speedBtn = slide.querySelector('.speed-btn');
+  const muteBtn2 = slide.querySelector('.mute-btn-2');
+
+  syncPlayIcon(slide);
+  muteBtn2.innerHTML = isMuted ? ICONS.miniMute : ICONS.miniUnmute;
+
+  // keep touches on controls / seek bar from leaking into the pager swipe gesture
+  ['touchstart','touchmove','touchend'].forEach(evt=>{
+    grp.addEventListener(evt, e=> e.stopPropagation());
+    seekWrap.addEventListener(evt, e=>{
+      e.stopPropagation();
+      if(evt !== 'touchend') e.preventDefault(); // stop the browser from turning this into a scroll/cancel
+    }, { passive:false });
+  });
+
+  main.addEventListener('play', ()=>{ syncPlayIcon(slide); showControlsGroup(slide); });
+  main.addEventListener('pause', ()=>{ syncPlayIcon(slide); showControlsGroup(slide); });
+
+  let seeking = false;
+  main.addEventListener('timeupdate', ()=>{
+    if(seeking || !main.duration) return;
+    const pct = (main.currentTime / main.duration) * 100;
+    seekFill.style.width = pct + '%';
+    seekThumb.style.left = pct + '%';
+  });
+
+  // how much of the reel has already downloaded — shown as a lighter mark on the track
+  function updateBuffered(){
+    if(!main.duration || !main.buffered.length) return;
+    let end = 0;
+    for(let i = 0; i < main.buffered.length; i++){
+      if(main.buffered.start(i) <= main.currentTime && main.currentTime <= main.buffered.end(i)){
+        end = main.buffered.end(i);
+        break;
+      }
+    }
+    if(!end) end = main.buffered.end(main.buffered.length - 1);
+    seekBuffered.style.width = Math.min(100, (end / main.duration) * 100) + '%';
+  }
+  main.addEventListener('progress', updateBuffered);
+  main.addEventListener('timeupdate', updateBuffered);
+  main.addEventListener('loadedmetadata', updateBuffered);
+
+  function pctOf(x){
+    const rect = seekWrap.getBoundingClientRect();
+    return Math.min(1, Math.max(0, rect.width ? (x - rect.left) / rect.width : 0));
+  }
+  function currentPct(){
+    return main.duration ? Math.min(1, Math.max(0, main.currentTime / main.duration)) : 0;
+  }
+  function fmtTime(s){
+    if(!isFinite(s)) return '0:00';
+    s = Math.max(0, Math.round(s));
+    const m = Math.floor(s / 60), sec = s % 60;
+    return m + ':' + String(sec).padStart(2, '0');
+  }
+  function applySeekVisual(pct){
+    seekFill.style.width = (pct * 100) + '%';
+    seekThumb.style.left = (pct * 100) + '%';
+    if(seekTimeEl){
+      seekTimeEl.style.left = (pct * 100) + '%';
+      seekTimeEl.textContent = fmtTime(pct * (main.duration || 0));
+    }
+  }
+
+  // Professional-player-style relative scrubbing: touching down anywhere on the
+  // bar does NOT jump the play-head there. Only once you actually drag does the
+  // position slide, moving by the same amount your finger moves — starting from
+  // wherever playback currently is. A plain tap (no movement) still jumps directly.
+  let dragStartX = 0, dragStartPct = 0, dragMoved = false, pendingPct = 0;
+  // real taps always have a few px of natural finger jitter — 4px was too
+  // tight and was misreading plain taps as drags, so they landed near the
+  // CURRENT position instead of the point actually touched. 12px matches the
+  // touch-slop most mobile OSes use to tell a tap from a drag.
+  const DRAG_THRESHOLD = 12;
+
+  seekWrap.addEventListener('pointerdown', (e)=>{
+    e.stopPropagation();
+    e.preventDefault();
+    seeking = true;
+    dragMoved = false;
+    seekWrap.classList.add('seeking');
+    seekWrap.setPointerCapture(e.pointerId);
+    dragStartX = e.clientX;
+    dragStartPct = currentPct();
+    pendingPct = dragStartPct;
+  });
+  seekWrap.addEventListener('pointermove', (e)=>{
+    if(!seeking) return;
+    e.stopPropagation();
+    const rect = seekWrap.getBoundingClientRect();
+    const dx = e.clientX - dragStartX;
+    if(!dragMoved && Math.abs(dx) < DRAG_THRESHOLD) return;
+    dragMoved = true;
+    pendingPct = Math.min(1, Math.max(0, dragStartPct + (rect.width ? dx / rect.width : 0)));
+    applySeekVisual(pendingPct);
+  });
+  function endSeek(e){
+    if(!seeking) return;
+    e.stopPropagation();
+    seeking = false;
+    seekWrap.classList.remove('seeking');
+    if(main.duration){
+      // a real drag lands on pendingPct; a plain tap (no movement) uses the
+      // release point itself — resolved right here instead of a separate
+      // click listener, since synthetic click events aren't reliable after
+      // pointer capture on touch devices
+      const finalPct = dragMoved ? pendingPct : pctOf(e.clientX);
+      applySeekVisual(finalPct);
+      main.currentTime = finalPct * main.duration;
+      showControlsGroup(slide);
+    }
+    dragMoved = false;
+  }
+  seekWrap.addEventListener('pointerup', endSeek);
+  seekWrap.addEventListener('pointercancel', ()=>{
+    seeking = false;
+    dragMoved = false;
+    seekWrap.classList.remove('seeking');
+  });
+
+  playBtn.addEventListener('click', (e)=>{ e.stopPropagation(); togglePlay(slide); });
+  rewindBtn.addEventListener('click', (e)=>{ e.stopPropagation(); seekBy(slide, -10); });
+  forwardBtn.addEventListener('click', (e)=>{ e.stopPropagation(); seekBy(slide, 10); });
+  speedBtn.addEventListener('click', (e)=>{ e.stopPropagation(); cycleSpeed(slide); });
+  fsBtn.addEventListener('click', (e)=>{ e.stopPropagation(); toggleFullscreen(slide); });
+  rotateBtn.addEventListener('click', (e)=>{ e.stopPropagation(); rotateScreen(slide); });
+  exitBtn.addEventListener('click', (e)=>{ e.stopPropagation(); toggleFullscreen(slide); });
+  muteBtn2.addEventListener('click', (e)=>{ e.stopPropagation(); toggleMute(); muteBtn2.innerHTML = isMuted ? ICONS.miniMute : ICONS.miniUnmute; });
+}
+
+function burstHeart(slide, e){
+  const layer = slide.querySelector('.heart-layer');
+  const wrap = document.createElement('div');
+  const inner = document.createElement('div');
+  inner.className = 'heart-burst';
+  inner.innerHTML = `<svg width="90" height="90" viewBox="0 0 24 24" fill="#FB3A5D" stroke="white" stroke-width="0.5"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>`;
+  wrap.appendChild(inner);
+  if(e && e.clientX != null){
+    const rect = layer.getBoundingClientRect();
+    wrap.style.position = 'absolute';
+    wrap.style.left = (e.clientX - rect.left) + 'px';
+    wrap.style.top = (e.clientY - rect.top) + 'px';
+    wrap.style.transform = 'translate(-50%,-50%)';
+  }
+  layer.appendChild(wrap);
+  setTimeout(()=> wrap.remove(), 900);
+}
+
+function getData(id){ return VIDEOS.find(v => String(v.id) === String(id)); }
+
+function likeReel(slide, forceLike){
+  const id = slide.dataset.id;
+  const v = getData(id);
+  if(forceLike && v.liked) return;
+  v.liked = forceLike ? true : !v.liked;
+  v.likes += v.liked ? 1 : -1;
+  slide.querySelector('.heart-icon').innerHTML = v.liked ? ICONS.heartFilled : ICONS.heartOutline;
+  slide.querySelector('.like-count').textContent = fmt(v.likes);
+  const btn = slide.querySelector('.like-btn .heart-icon');
+  btn.style.transform = 'scale(1.3)';
+  setTimeout(()=> btn.style.transform = 'scale(1)', 180);
+}
+
+/* ============== COMMENTS ============== */
+let currentCommentsId = null;
+const commentsOverlay = document.getElementById('commentsOverlay');
+const commentsList = document.getElementById('commentsList');
+
+function commentRow([user, text, time, likes]){
+  return `
+    <div class="flex gap-3">
+      <img src="https://i.pravatar.cc/60?u=${user}" class="w-8 h-8 rounded-full">
+      <div class="flex-1">
+        <p class="text-xs text-white/50 mb-0.5">${user} · ${time}</p>
+        <p class="text-sm">${text}</p>
+        <div class="flex items-center gap-4 mt-1 text-white/40 text-xs">
+          <button class="hover:text-white">Reply</button>
+        </div>
+      </div>
+      <button class="cmt-like action-btn flex flex-col items-center gap-0.5 pt-1 text-white/50" data-liked="0" data-base-likes="${likes}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>
+        <span class="text-[10px] cmt-like-count">${likes}</span>
+      </button>
+    </div>`;
+}
+
+commentsList.addEventListener('click', (e)=>{
+  const btn = e.target.closest('.cmt-like');
+  if(!btn) return;
+  const liked = btn.dataset.liked === '1';
+  const base = parseInt(btn.dataset.baseLikes, 10) || 0;
+  btn.dataset.liked = liked ? '0' : '1';
+  btn.classList.toggle('liked', !liked);
+  btn.querySelector('.cmt-like-count').textContent = fmt(base + (liked ? 0 : 1));
+});
+
+function openComments(id){
+  currentCommentsId = id;
+  const v = getData(id);
+  document.getElementById('commentsCount').textContent = `${fmt(v.comments)} Comments`;
+  commentsList.innerHTML = SAMPLE_COMMENTS.map(commentRow).join('');
+  commentsOverlay.classList.remove('hidden');
+}
+function closeComments(){ commentsOverlay.classList.add('hidden'); }
+function submitComment(){
+  const input = document.getElementById('commentInput');
+  const text = input.value.trim();
+  if(!text) return;
+  const v = getData(currentCommentsId);
+  v.comments += 1;
+  document.querySelector(`.reel[data-id="${currentCommentsId}"] .comment-count`).textContent = fmt(v.comments);
+  document.getElementById('commentsCount').textContent = `${fmt(v.comments)} Comments`;
+  commentsList.insertAdjacentHTML('afterbegin', commentRow(['tumi', text, 'এখনই', 0]));
+  input.value = '';
+}
+
+/* ============== TOAST ============== */
+let toastTimer;
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> t.classList.add('hidden'), 1800);
+}
+
+/* ============== INIT ============== */
+goTo(0, false);
+</script>
+</body>
+</html>
